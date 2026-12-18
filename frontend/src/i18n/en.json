@@ -1,0 +1,15 @@
+{
+  "appTitle": "Notice Radar",
+  "tagline": "Government notices, explained for you.",
+  "subscribeTitle": "Get alerts for your child's school",
+  "district": "District",
+  "classLabel": "Child's class",
+  "classOption": "Class",
+  "language": "Language",
+  "email": "Email",
+  "subscribe": "Subscribe",
+  "saving": "Saving...",
+  "success": "Subscribed! You will get an email when a notice affects you.",
+  "errorGeneric": "Something went wrong. Please try again.",
+  "errorEmail": "Please enter a valid email."
+}
