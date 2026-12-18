@@ -2,18 +2,40 @@ import { useState } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
+const classOptions = [
+  { value: "Nursery", labelKey: "nursery" },
+  { value: "LKG", labelKey: "lkg" },
+  { value: "UKG", labelKey: "ukg" },
+  ...Array.from({ length: 12 }, (_, i) => ({
+    value: String(i + 1),
+    label: `Class ${i + 1}`,
+    classNumber: i + 1,
+  })),
+];
+
 export default function SubscribeForm({ t, lang, setLang }) {
+  const savedProfile = JSON.parse(
+    localStorage.getItem("profile") || "{}"
+  );
+
   const [form, setForm] = useState({
-    district: "Delhi",
-    classLevel: 5,
-    language: lang,
-    email: "",
+    district: savedProfile.district || "Delhi",
+    classLevel: String(savedProfile.classLevel || "5"),
+    language: lang || "en",
+    email: savedProfile.email || "",
   });
-  const [status, setStatus] = useState("idle"); // idle | saving | success | error
+
+  const [status, setStatus] = useState("idle");
   const [errorKey, setErrorKey] = useState("");
 
   function update(field, value) {
-    setForm((f) => ({ ...f, [field]: value }));
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+
+    setStatus("idle");
+    setErrorKey("");
   }
 
   function changeLanguage(value) {
@@ -31,22 +53,35 @@ export default function SubscribeForm({ t, lang, setLang }) {
     }
 
     setStatus("saving");
-    const profile = { ...form, classLevel: Number(form.classLevel) };
+
+    
+    const profile = {
+      ...form,
+      classLevel: /^\d+$/.test(form.classLevel)
+        ? Number(form.classLevel)
+        : form.classLevel,
+    };
 
     try {
       localStorage.setItem("profile", JSON.stringify(profile));
 
       if (API_URL) {
-        const res = await fetch(`${API_URL}/subscribe`, {
+        const response = await fetch(`${API_URL}/subscribe`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify(profile),
         });
-        if (!res.ok) throw new Error("Request failed");
+
+        if (!response.ok) {
+          throw new Error("Subscription request failed");
+        }
       }
+
       setStatus("success");
-    } catch (err) {
-      console.error(err);
+    } catch (error) {
+      console.error("Subscription error:", error);
       setStatus("error");
       setErrorKey("errorGeneric");
     }
@@ -56,29 +91,42 @@ export default function SubscribeForm({ t, lang, setLang }) {
     <form className="card" onSubmit={handleSubmit}>
       <h2>{t("subscribeTitle")}</h2>
 
+      {/* District */}
       <label>
         {t("district")}
-        <select value={form.district} disabled>
-          <option>Delhi</option>
-        </select>
+
+      <select value={form.district} disabled>
+        <option value="Delhi">
+          {lang === "hi" ? "दिल्ली" : "Delhi"}
+         </option>
+      </select>  
       </label>
 
+      {/* Class selection */}
       <label>
         {t("classLabel")}
+
         <select
           value={form.classLevel}
-          onChange={(e) => update("classLevel", e.target.value)}
+          onChange={(e) =>
+            update("classLevel", e.target.value)
+          }
+          required
         >
-          {Array.from({ length: 12 }, (_, i) => i + 1).map((c) => (
-            <option key={c} value={c}>
-              {t("classOption")} {c}
+          {classOptions.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.labelKey
+                ? t(item.labelKey)
+                : `${t("classOption")} ${item.classNumber}`}
             </option>
           ))}
         </select>
       </label>
 
+      {/* Language selection */}
       <label>
         {t("language")}
+
         <select
           value={form.language}
           onChange={(e) => changeLanguage(e.target.value)}
@@ -88,8 +136,10 @@ export default function SubscribeForm({ t, lang, setLang }) {
         </select>
       </label>
 
+      {/* Email */}
       <label>
         {t("email")}
+
         <input
           type="email"
           value={form.email}
@@ -99,12 +149,21 @@ export default function SubscribeForm({ t, lang, setLang }) {
         />
       </label>
 
+      {/* Submit */}
       <button type="submit" disabled={status === "saving"}>
-        {status === "saving" ? t("saving") : t("subscribe")}
+        {status === "saving"
+          ? t("saving")
+          : t("subscribe")}
       </button>
 
-      {status === "success" && <p className="ok">{t("success")}</p>}
-      {status === "error" && <p className="err">{t(errorKey)}</p>}
+      {/* Success and error messages */}
+      {status === "success" && (
+        <p className="ok">{t("success")}</p>
+      )}
+
+      {status === "error" && (
+        <p className="err">{t(errorKey)}</p>
+      )}
     </form>
   );
 }
