@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Notice Radar - Winter Hacks 2026 (govt notice extraction + change detection)
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: apac.amazon.nova-lite-v1:0   # check Bedrock console for a model you can use in your region
+
+Globals:
+  Function:
+    Runtime: python3.12
+    MemorySize: 256
+    Timeout: 300
+
+Resources:
+  RawBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  DocsTable:            # one row per unique file (hash) -> skip duplicates
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+
+  NoticesTable:         # pk = CATEGORY#district, sk = issued_date#hash  (versions kept)
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+
+  ExtractFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/extract/
+      Handler: app.handler
+      Environment:
+        Variables:
+          DOCS_TABLE: !Ref DocsTable
+          NOTICES_TABLE: !Ref NoticesTable
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+      Policies:
+        - S3ReadPolicy: {BucketName: !Ref RawBucket}
+        - DynamoDBCrudPolicy: {TableName: !Ref DocsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NoticesTable}
+        - Statement:
+            - Effect: Allow
+              Action: [textract:StartDocumentTextDetection, textract:GetDocumentTextDetection]
+              Resource: '*'
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource: '*'      # TODO tighten to the model/profile ARN (security story)
+      Events:
+        NewPdf:
+          Type: S3
+          Properties:
+            Bucket: !Ref RawBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - {Name: prefix, Value: raw/}
+                  - {Name: suffix, Value: .pdf}
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/api/
+      Handler: app.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          NOTICES_TABLE: !Ref NoticesTable
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref NoticesTable}
+      Events:
+        List:
+          Type: HttpApi
+          Properties: {Path: /notices, Method: GET}
+
+Outputs:
+  BucketName: {Value: !Ref RawBucket}
+  ApiUrl: {Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/notices'}
