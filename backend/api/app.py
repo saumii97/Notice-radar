@@ -13,8 +13,15 @@ def _enc(o):
 
 def handler(event, _ctx):
     q = event.get("queryStringParameters") or {}
-    topic = q.get("topic", "SCHOOL#Delhi")  # e.g. SCHOOL#Delhi, GRAP#Delhi
-    items = table.query(KeyConditionExpression=Key("pk").eq(topic), ScanIndexForward=False)["Items"]
-    items = [i for i in items if i.get("status") == "published" and not i.get("superseded_by")]
-    return {"statusCode": 200, "headers": {"Content-Type": "application/json",
-            "Access-Control-Allow-Origin": "*"}, "body": json.dumps(items, default=_enc)}
+    topic = q.get("topic", "SCHOOL#Delhi")  # e.g. SCHOOL#Delhi
+    history = q.get("history") in ("1", "true", "yes")  # include notices that were replaced
+    items, kwargs = [], {"KeyConditionExpression": Key("pk").eq(topic), "ScanIndexForward": False}
+    while True:  # newest first; follow pages in case the table grows
+        page = table.query(**kwargs)
+        items += page["Items"]
+        if "LastEvaluatedKey" not in page:
+            break
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    items = [i for i in items if i.get("status") == "published" and (history or not i.get("superseded_by"))]
+    return {"statusCode": 200, "headers": {"Content-Type": "application/json"},
+            "body": json.dumps(items, default=_enc, ensure_ascii=False)}
