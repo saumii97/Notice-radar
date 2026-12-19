@@ -8,15 +8,12 @@ const classOptions = [
   { value: "UKG", labelKey: "ukg" },
   ...Array.from({ length: 12 }, (_, i) => ({
     value: String(i + 1),
-    label: `Class ${i + 1}`,
     classNumber: i + 1,
   })),
 ];
 
 export default function SubscribeForm({ t, lang, setLang }) {
-  const savedProfile = JSON.parse(
-    localStorage.getItem("profile") || "{}"
-  );
+  const savedProfile = JSON.parse(localStorage.getItem("profile") || "{}");
 
   const [form, setForm] = useState({
     district: savedProfile.district || "Delhi",
@@ -25,7 +22,7 @@ export default function SubscribeForm({ t, lang, setLang }) {
     email: savedProfile.email || "",
   });
 
-  const [status, setStatus] = useState("idle");
+  const [status, setStatus] = useState("idle"); // idle | saving | success | error
   const [errorKey, setErrorKey] = useState("");
 
   function update(field, value) {
@@ -54,13 +51,18 @@ export default function SubscribeForm({ t, lang, setLang }) {
 
     setStatus("saving");
 
-    
+    // Saved locally so the app remembers the profile
     const profile = {
       ...form,
       classLevel: /^\d+$/.test(form.classLevel)
         ? Number(form.classLevel)
         : form.classLevel,
     };
+
+    // The backend expects "Class 5", "Nursery", "LKG" or "UKG"
+    const childClass = /^\d+$/.test(form.classLevel)
+      ? `Class ${form.classLevel}`
+      : form.classLevel;
 
     try {
       localStorage.setItem("profile", JSON.stringify(profile));
@@ -71,7 +73,12 @@ export default function SubscribeForm({ t, lang, setLang }) {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(profile),
+          body: JSON.stringify({
+            email: form.email.trim(),
+            district: form.district,
+            child_class: childClass,
+            language: form.language,
+          }),
         });
 
         if (!response.ok) {
@@ -94,23 +101,17 @@ export default function SubscribeForm({ t, lang, setLang }) {
       {/* District */}
       <label>
         {t("district")}
-
-      <select value={form.district} disabled>
-        <option value="Delhi">
-          {lang === "hi" ? "दिल्ली" : "Delhi"}
-         </option>
-      </select>  
+        <select value={form.district} disabled>
+          <option value="Delhi">{lang === "hi" ? "दिल्ली" : "Delhi"}</option>
+        </select>
       </label>
 
       {/* Class selection */}
       <label>
         {t("classLabel")}
-
         <select
           value={form.classLevel}
-          onChange={(e) =>
-            update("classLevel", e.target.value)
-          }
+          onChange={(e) => update("classLevel", e.target.value)}
           required
         >
           {classOptions.map((item) => (
@@ -126,7 +127,6 @@ export default function SubscribeForm({ t, lang, setLang }) {
       {/* Language selection */}
       <label>
         {t("language")}
-
         <select
           value={form.language}
           onChange={(e) => changeLanguage(e.target.value)}
@@ -139,7 +139,6 @@ export default function SubscribeForm({ t, lang, setLang }) {
       {/* Email */}
       <label>
         {t("email")}
-
         <input
           type="email"
           value={form.email}
@@ -151,19 +150,12 @@ export default function SubscribeForm({ t, lang, setLang }) {
 
       {/* Submit */}
       <button type="submit" disabled={status === "saving"}>
-        {status === "saving"
-          ? t("saving")
-          : t("subscribe")}
+        {status === "saving" ? t("saving") : t("subscribe")}
       </button>
 
       {/* Success and error messages */}
-      {status === "success" && (
-        <p className="ok">{t("success")}</p>
-      )}
-
-      {status === "error" && (
-        <p className="err">{t(errorKey)}</p>
-      )}
+      {status === "success" && <p className="ok">{t("success")}</p>}
+      {status === "error" && <p className="err">{t(errorKey)}</p>}
     </form>
   );
 }
