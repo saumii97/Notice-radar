@@ -17,7 +17,7 @@ export default function AppliesPage({ t, lang }) {
           return;
         }
         const topic = encodeURIComponent(`SCHOOL#${district}`);
-        const res = await fetch(`${API_URL}/notices?topic=${topic}`);
+        const res = await fetch(`${API_URL}/notices?topic=${topic}&history=1`);
         if (!res.ok) throw new Error("Request failed");
         setNotices(await res.json());
         setState("ready");
