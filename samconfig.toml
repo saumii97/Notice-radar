@@ -1,0 +1,14 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "notice-radar"
+resolve_s3 = true
+s3_prefix = "notice-radar"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+disable_rollback = false
+parameter_overrides = "BedrockModelId=\"global.amazon.nova-2-lite-v1:0\""
+image_repositories = []
+
+[default.global.parameters]
+region = "ap-southeast-2"

@@ -5,11 +5,11 @@ Description: Notice Radar - Winter Hacks 2026 (govt notice extraction + change d
 Parameters:
   BedrockModelId:
     Type: String
-    Default: apac.amazon.nova-lite-v1:0   # check Bedrock console for a model you can use in your region
+    Default: amazon.nova-2-lite-v1:0
 
 Globals:
   Function:
-    Runtime: python3.12
+    Runtime: python3.14
     MemorySize: 256
     Timeout: 300
 
@@ -17,6 +17,7 @@ Resources:
   RawBucket:
     Type: AWS::S3::Bucket
     Properties:
+      BucketName: !Sub "notice-radar-raw-${AWS::AccountId}-${AWS::Region}"
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -41,6 +42,37 @@ Resources:
         - {AttributeName: pk, KeyType: HASH}
         - {AttributeName: sk, KeyType: RANGE}
 
+  NoticeApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
+
+  SubscribersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: email, AttributeType: S}]
+      KeySchema: [{AttributeName: email, KeyType: HASH}]
+
+  SubscribeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/subscribe/
+      Handler: app.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          SUBSCRIBERS_TABLE: !Ref SubscribersTable
+      Policies:
+        - DynamoDBWritePolicy: {TableName: !Ref SubscribersTable}
+      Events:
+        Subscribe:
+          Type: HttpApi
+          Properties: {ApiId: !Ref NoticeApi, Path: /subscribe, Method: POST}
+
   ExtractFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -52,7 +84,7 @@ Resources:
           NOTICES_TABLE: !Ref NoticesTable
           BEDROCK_MODEL_ID: !Ref BedrockModelId
       Policies:
-        - S3ReadPolicy: {BucketName: !Ref RawBucket}
+        - S3ReadPolicy: {BucketName: !Sub "notice-radar-raw-${AWS::AccountId}-${AWS::Region}"}
         - DynamoDBCrudPolicy: {TableName: !Ref DocsTable}
         - DynamoDBCrudPolicy: {TableName: !Ref NoticesTable}
         - Statement:
@@ -88,8 +120,9 @@ Resources:
       Events:
         List:
           Type: HttpApi
-          Properties: {Path: /notices, Method: GET}
+          Properties: {ApiId: !Ref NoticeApi, Path: /notices, Method: GET}
 
 Outputs:
   BucketName: {Value: !Ref RawBucket}
-  ApiUrl: {Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/notices'}
+  ApiUrl: {Value: !Sub 'https://${NoticeApi}.execute-api.${AWS::Region}.amazonaws.com/notices'}
+  ApiBaseUrl: {Value: !Sub 'https://${NoticeApi}.execute-api.${AWS::Region}.amazonaws.com'}
