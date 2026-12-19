@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import { noticesForClass, rangesText } from "./notices";
+import { ruleHi, sourceLabel } from "./hindi";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
 function NoticeCard({ n, t, lang }) {
-  const title = n.title || n.rule;
+  const title =
+    lang === "hi"
+      ? ruleHi(n) || n.title || n.rule
+      : n.title || n.rule;
   const summary =
     lang === "hi"
-      ? n.summary_hi || n.summary_en || n.rule
-      : n.summary_en || n.summary_hi || n.rule;
+      ? n.summary_hi || n.summary_en
+      : n.summary_en || n.summary_hi;
 
   return (
     <div className="card">
@@ -26,12 +30,12 @@ function NoticeCard({ n, t, lang }) {
 
       {n.class_ranges && (
         <p className="notice-meta">
-          {t("appliesTo")}: {rangesText(n.class_ranges)}
+          {t("appliesTo")}: {rangesText(n.class_ranges, lang)}
         </p>
       )}
 
       <p className="notice-meta">
-        📄 {t("source")}: {n.file_name || "-"}
+        📄 {t("source")}: {sourceLabel(n.file_name, lang)}
         {n.source_page ? `, ${t("page")} ${n.source_page}` : ""}
       </p>
     </div>
