@@ -42,5 +42,8 @@
   "noNoticesTitle": "No notices available yet",
   "noNoticesDescription": "When a relevant government notice is detected, it will appear here with its original source.",
   "source": "Source",
-  "page": "Page"
+  "page": "Page",
+  "loading": "Loading...",
+  "loadError": "Could not load notices. Please try again.",
+  "effective": "Effective"
 }

@@ -117,7 +117,7 @@ export default function App() {
         </main>
       ) : (
         <main className="notices-layout">
-          <AppliesPage key={lang} t={t} />
+          <AppliesPage key={lang} t={t} lang={lang} />
         </main>
       )}
 
