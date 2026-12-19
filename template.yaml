@@ -1,144 +1,105 @@
-```yaml
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-
-Description: Notice Radar - Winter Hacks 2026 (government notice extraction and change detection)
+Description: Notice Radar - Winter Hacks 2026 (govt notice extraction + change detection)
 
 Parameters:
   BedrockModelId:
     Type: String
-    Default: apac.amazon.nova-2-lite-v1:0
+    Default: amazon.nova-2-lite-v1:0
   SesSender:
     Type: String
     Default: ""
-    Description: SES-verified sender email address   
+    Description: SES-verified sender email address
 
 Globals:
   Function:
-    Runtime: python3.12
+    Runtime: python3.14
     MemorySize: 256
     Timeout: 300
 
-  HttpApi:
-    CorsConfiguration:
-      AllowOrigins:
-        - '*'
-      AllowHeaders:
-        - content-type
-      AllowMethods:
-        - GET
-        - POST
-        - OPTIONS
-
 Resources:
-
-  # -----------------------------------
-  # S3: Raw government notice storage
-  # -----------------------------------
-
   RawBucket:
     Type: AWS::S3::Bucket
     Properties:
+      BucketName: !Sub "notice-radar-raw-${AWS::AccountId}-${AWS::Region}"
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
-  # -----------------------------------
-  # DynamoDB: Processed document tracking
-  # -----------------------------------
-
-  DocsTable:
+  DocsTable:            # one row per unique file (hash) -> skip duplicates
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: pk
-          AttributeType: S
-      KeySchema:
-        - AttributeName: pk
-          KeyType: HASH
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
 
-  # -----------------------------------
-  # DynamoDB: Government notices
-  # -----------------------------------
-
-  NoticesTable:
+  NoticesTable:         # pk = CATEGORY#district, sk = issued_date#hash  (versions kept)
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: pk
-          AttributeType: S
-        - AttributeName: sk
-          AttributeType: S
       StreamSpecification:
-         StreamViewType: NEW_IMAGE
+        StreamViewType: NEW_IMAGE
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
       KeySchema:
-        - AttributeName: pk
-          KeyType: HASH
-        - AttributeName: sk
-          KeyType: RANGE
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
 
-  # -----------------------------------
-  # DynamoDB: Subscribers
-  # -----------------------------------
+  NoticeApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
 
   SubscribersTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: district
-          AttributeType: S
-        - AttributeName: email
-          AttributeType: S
-      KeySchema:
-        - AttributeName: district
-          KeyType: HASH
-        - AttributeName: email
-          KeyType: RANGE
+      AttributeDefinitions: [{AttributeName: email, AttributeType: S}]
+      KeySchema: [{AttributeName: email, KeyType: HASH}]
 
-  # -----------------------------------
-  # Lambda: Extract government notices
-  # -----------------------------------
+  SubscribeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/subscribe/
+      Handler: app.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          SUBSCRIBERS_TABLE: !Ref SubscribersTable
+      Policies:
+        - DynamoDBWritePolicy: {TableName: !Ref SubscribersTable}
+      Events:
+        Subscribe:
+          Type: HttpApi
+          Properties: {ApiId: !Ref NoticeApi, Path: /subscribe, Method: POST}
 
   ExtractFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: backend/extract/
       Handler: app.handler
-
       Environment:
         Variables:
           DOCS_TABLE: !Ref DocsTable
           NOTICES_TABLE: !Ref NoticesTable
           BEDROCK_MODEL_ID: !Ref BedrockModelId
-          SES_SENDER: !Ref SesSender
-
       Policies:
-        - S3ReadPolicy:
-            BucketName: !Ref RawBucket
-
-        - DynamoDBCrudPolicy:
-            TableName: !Ref DocsTable
-
-        - DynamoDBCrudPolicy:
-            TableName: !Ref NoticesTable
-
+        - S3ReadPolicy: {BucketName: !Sub "notice-radar-raw-${AWS::AccountId}-${AWS::Region}"}
+        - DynamoDBCrudPolicy: {TableName: !Ref DocsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NoticesTable}
         - Statement:
             - Effect: Allow
-              Action:
-                - textract:StartDocumentTextDetection
-                - textract:GetDocumentTextDetection
+              Action: [textract:StartDocumentTextDetection, textract:GetDocumentTextDetection]
               Resource: '*'
-
             - Effect: Allow
-              Action:
-                - bedrock:InvokeModel
-              Resource: '*'
-
+              Action: [bedrock:InvokeModel]
+              Resource: '*'      # TODO tighten to the model/profile ARN (security story)
       Events:
         NewPdf:
           Type: S3
@@ -148,14 +109,8 @@ Resources:
             Filter:
               S3Key:
                 Rules:
-                  - Name: prefix
-                    Value: raw/
-                  - Name: suffix
-                    Value: .pdf
-
-  # -----------------------------------
-  # Lambda: Retrieve government notices
-  # -----------------------------------
+                  - {Name: prefix, Value: raw/}
+                  - {Name: suffix, Value: .pdf}
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -163,71 +118,35 @@ Resources:
       CodeUri: backend/api/
       Handler: app.handler
       Timeout: 15
-
       Environment:
         Variables:
           NOTICES_TABLE: !Ref NoticesTable
-
       Policies:
-        - DynamoDBReadPolicy:
-            TableName: !Ref NoticesTable
-
+        - DynamoDBReadPolicy: {TableName: !Ref NoticesTable}
       Events:
         List:
           Type: HttpApi
-          Properties:
-            Path: /notices
-            Method: GET
-
-  # -----------------------------------
-  # Lambda: Subscribe users
-  # -----------------------------------
-
-  SubscribeFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: backend/api/
-      Handler: subscribe.handler
-      Timeout: 15
-
-      Environment:
-        Variables:
-          SUBSCRIBERS_TABLE: !Ref SubscribersTable
-
-      Policies:
-        - DynamoDBWritePolicy:
-            TableName: !Ref SubscribersTable
-
-      Events:
-        Subscribe:
-          Type: HttpApi
-          Properties:
-            Path: /subscribe
-            Method: POST
-
-# -----------------------------------
-# Stack outputs
-# -----------------------------------
+          Properties: {ApiId: !Ref NoticeApi, Path: /notices, Method: GET}
 
 # Sends an email alert when a new notice is saved.
-  # Flow: NoticesTable stream -> this Lambda -> finds matching subscribers -> SES email
+# Flow: NoticesTable stream -> this Lambda -> finds matching subscribers -> SES email
 
   MatchFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: backend/alerts/
-      Handler: match.handler
+      CodeUri: backend/alerts/        
+      Handler: match.handler         
       Timeout: 60
       Environment:
         Variables:
-          SUBSCRIBERS_TABLE: !Ref SubscribersTable
-          SES_SENDER: !Ref SesSender
+          SUBSCRIBERS_TABLE: !Ref SubscribersTable   
+          SES_SENDER: !Ref SesSender                 
       Policies:
         - DynamoDBReadPolicy: {TableName: !Ref SubscribersTable}
         - Statement:
             - Effect: Allow
               Action: [ses:SendEmail]
-              Resource: '*'
+              Resource: '*'                          
       Events:
         NewNotice:
           Type: DynamoDB
@@ -235,25 +154,8 @@ Resources:
             Stream: !GetAtt NoticesTable.StreamArn
             StartingPosition: LATEST
             BatchSize: 5
+
 Outputs:
-
-  BucketName:
-    Description: S3 bucket for raw government notices
-    Value: !Ref RawBucket
-
-  NoticesTableName:
-    Description: DynamoDB table containing extracted notices
-    Value: !Ref NoticesTable
-
-  SubscribersTableName:
-    Description: DynamoDB table containing subscribers
-    Value: !Ref SubscribersTable
-
-  ApiUrl:
-    Description: Government notices API endpoint
-    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/notices'
-
-  ApiBaseUrl:
-    Description: Base URL for the Notice Radar API
-    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
-```
+  BucketName: {Value: !Ref RawBucket}
+  ApiUrl: {Value: !Sub 'https://${NoticeApi}.execute-api.${AWS::Region}.amazonaws.com/notices'}
+  ApiBaseUrl: {Value: !Sub 'https://${NoticeApi}.execute-api.${AWS::Region}.amazonaws.com'}
