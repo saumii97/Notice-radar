@@ -1,11 +1,14 @@
+```yaml
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Notice Radar - Winter Hacks 2026 (govt notice extraction + change detection)
+
+Description: Notice Radar - Winter Hacks 2026 (government notice extraction and change detection)
 
 Parameters:
   BedrockModelId:
     Type: String
-    Default: apac.amazon.nova-lite-v1:0   # check Bedrock console for a model you can use in your region
+    Default: apac.amazon.nova-lite-v1:0
+    Description: Bedrock model ID available in the selected AWS region.
 
 Globals:
   Function:
@@ -13,7 +16,23 @@ Globals:
     MemorySize: 256
     Timeout: 300
 
+  HttpApi:
+    CorsConfiguration:
+      AllowOrigins:
+        - '*'
+      AllowHeaders:
+        - content-type
+      AllowMethods:
+        - GET
+        - POST
+        - OPTIONS
+
 Resources:
+
+  # -----------------------------------
+  # S3: Raw government notice storage
+  # -----------------------------------
+
   RawBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -23,45 +42,97 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
-  DocsTable:            # one row per unique file (hash) -> skip duplicates
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
-      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+  # -----------------------------------
+  # DynamoDB: Processed document tracking
+  # -----------------------------------
 
-  NoticesTable:         # pk = CATEGORY#district, sk = issued_date#hash  (versions kept)
+  DocsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
-        - {AttributeName: pk, AttributeType: S}
-        - {AttributeName: sk, AttributeType: S}
+        - AttributeName: pk
+          AttributeType: S
       KeySchema:
-        - {AttributeName: pk, KeyType: HASH}
-        - {AttributeName: sk, KeyType: RANGE}
+        - AttributeName: pk
+          KeyType: HASH
+
+  # -----------------------------------
+  # DynamoDB: Government notices
+  # -----------------------------------
+
+  NoticesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  # -----------------------------------
+  # DynamoDB: Subscribers
+  # -----------------------------------
+
+  SubscribersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: district
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: district
+          KeyType: HASH
+        - AttributeName: email
+          KeyType: RANGE
+
+  # -----------------------------------
+  # Lambda: Extract government notices
+  # -----------------------------------
 
   ExtractFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: backend/extract/
       Handler: app.handler
+
       Environment:
         Variables:
           DOCS_TABLE: !Ref DocsTable
           NOTICES_TABLE: !Ref NoticesTable
           BEDROCK_MODEL_ID: !Ref BedrockModelId
+
       Policies:
-        - S3ReadPolicy: {BucketName: !Ref RawBucket}
-        - DynamoDBCrudPolicy: {TableName: !Ref DocsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref NoticesTable}
+        - S3ReadPolicy:
+            BucketName: !Ref RawBucket
+
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DocsTable
+
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NoticesTable
+
         - Statement:
             - Effect: Allow
-              Action: [textract:StartDocumentTextDetection, textract:GetDocumentTextDetection]
+              Action:
+                - textract:StartDocumentTextDetection
+                - textract:GetDocumentTextDetection
               Resource: '*'
+
             - Effect: Allow
-              Action: [bedrock:InvokeModel]
-              Resource: '*'      # TODO tighten to the model/profile ARN (security story)
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+
       Events:
         NewPdf:
           Type: S3
@@ -71,8 +142,14 @@ Resources:
             Filter:
               S3Key:
                 Rules:
-                  - {Name: prefix, Value: raw/}
-                  - {Name: suffix, Value: .pdf}
+                  - Name: prefix
+                    Value: raw/
+                  - Name: suffix
+                    Value: .pdf
+
+  # -----------------------------------
+  # Lambda: Retrieve government notices
+  # -----------------------------------
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -80,16 +157,71 @@ Resources:
       CodeUri: backend/api/
       Handler: app.handler
       Timeout: 15
+
       Environment:
         Variables:
           NOTICES_TABLE: !Ref NoticesTable
+
       Policies:
-        - DynamoDBReadPolicy: {TableName: !Ref NoticesTable}
+        - DynamoDBReadPolicy:
+            TableName: !Ref NoticesTable
+
       Events:
         List:
           Type: HttpApi
-          Properties: {Path: /notices, Method: GET}
+          Properties:
+            Path: /notices
+            Method: GET
+
+  # -----------------------------------
+  # Lambda: Subscribe users
+  # -----------------------------------
+
+  SubscribeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/api/
+      Handler: subscribe.handler
+      Timeout: 15
+
+      Environment:
+        Variables:
+          SUBSCRIBERS_TABLE: !Ref SubscribersTable
+
+      Policies:
+        - DynamoDBWritePolicy:
+            TableName: !Ref SubscribersTable
+
+      Events:
+        Subscribe:
+          Type: HttpApi
+          Properties:
+            Path: /subscribe
+            Method: POST
+
+# -----------------------------------
+# Stack outputs
+# -----------------------------------
 
 Outputs:
-  BucketName: {Value: !Ref RawBucket}
-  ApiUrl: {Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/notices'}
+
+  BucketName:
+    Description: S3 bucket for raw government notices
+    Value: !Ref RawBucket
+
+  NoticesTableName:
+    Description: DynamoDB table containing extracted notices
+    Value: !Ref NoticesTable
+
+  SubscribersTableName:
+    Description: DynamoDB table containing subscribers
+    Value: !Ref SubscribersTable
+
+  ApiUrl:
+    Description: Government notices API endpoint
+    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/notices'
+
+  ApiBaseUrl:
+    Description: Base URL for the Notice Radar API
+    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+```
