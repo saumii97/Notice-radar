@@ -48,5 +48,8 @@
   "effective": "प्रभावी",
   "replacesOlder": "यह पुराने नोटिस की जगह लेता है",
   "untilFurther": "अगले आदेश तक",
-  "appliesTo": "किन पर लागू"
+  "appliesTo": "किन पर लागू",
+  "showEarlier": "पहले के नोटिस दिखाएं",
+  "hideEarlier": "पहले के नोटिस छिपाएं"
 }
+

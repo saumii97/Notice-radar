@@ -48,5 +48,7 @@
   "effective": "Effective",
   "replacesOlder": "Replaces an older notice",
   "untilFurther": "until further notice",
-  "appliesTo": "Applies to"
+  "appliesTo": "Applies to",
+  "showEarlier": "Show earlier notices",
+  "hideEarlier": "Hide earlier notices"
 }

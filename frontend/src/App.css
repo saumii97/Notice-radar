@@ -516,17 +516,15 @@ select {
 .notice-placeholder p { margin: 0; font-size: 12px; }
 .notice-meta { margin: 0; color: var(--muted); font-size: 12px; }
 
-.notice-placeholder {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  margin-top: 18px;
-  padding: 40px 20px;
-  border: 1px dashed #d9deea;
-  border-radius: 14px;
-  text-align: center;
-  color: var(--muted);
+
+.link-button {
+  align-self: flex-start;
+  padding: 8px 4px;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
-.notice-placeholder span { font-size: 32px; }
-.notice-placeholder h3 { margin: 0; color: var(--text); font-size: 16px; }
-.notice-placeholder p { margin: 0; font-size: 12px; }
+.link-button:hover { text-decoration: underline; }
