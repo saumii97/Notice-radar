@@ -13,7 +13,7 @@
 ![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-4F46E5)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**[Live demo](https://notice-radar-rmvmyz.amplify.app/)** · **[Demo video](<ADD YOUTUBE LINK>)** · **[Write-up](docs/WRITEUP.md)** · AWS Winter Hacks 2026
+**[Live demo](https://notice-radar-rmvmyz.amplify.app/)** · **[Demo video](https://youtu.be/FGL1pCDjlZs?si=ntMuWX7DykXg3031)** · **[Write-up](docs/WRITEUP.md)** · AWS Winter Hacks 2026
 
 </div>
 
