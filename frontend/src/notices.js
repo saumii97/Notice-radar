@@ -3,7 +3,9 @@ const ORDER = [
   "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
 ];
 
-// "5" or 5 -> "V", "Nursery" -> "Nursery"
+const HI_NAMES = { Nursery: "नर्सरी", LKG: "एलकेजी", UKG: "यूकेजी" };
+
+// "5" or 5 or "Class 5" -> "V", "Nursery" -> "Nursery"
 export function childLabel(value) {
   const s = String(value ?? "").replace(/^Class\s*/i, "").trim();
   if (/^\d+$/.test(s)) return ORDER[2 + Number(s)] || s;
@@ -25,9 +27,17 @@ export function isInEffect(n, today = new Date().toISOString().slice(0, 10)) {
   return today >= from && today <= to;
 }
 
-export function rangesText(ranges) {
+function className(x, lang) {
+  return lang === "hi" ? HI_NAMES[x] || x : x;
+}
+
+export function rangesText(ranges, lang = "en") {
   return (ranges || [])
-    .map((r) => (r.from === r.to ? r.from : `${r.from}–${r.to}`))
+    .map((r) =>
+      r.from === r.to
+        ? className(r.from, lang)
+        : `${className(r.from, lang)}–${className(r.to, lang)}`
+    )
     .join(", ");
 }
 
