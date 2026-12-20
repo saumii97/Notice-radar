@@ -45,5 +45,10 @@
   "page": "Page",
   "loading": "Loading...",
   "loadError": "Could not load notices. Please try again.",
-  "effective": "Effective"
+  "effective": "Effective",
+  "replacesOlder": "Replaces an older notice",
+  "untilFurther": "until further notice",
+  "appliesTo": "Applies to",
+  "showEarlier": "Show earlier notices",
+  "hideEarlier": "Hide earlier notices"
 }
